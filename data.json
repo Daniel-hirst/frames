@@ -70,6 +70,56 @@
         }
       ],
       "id": "2026-11-13"
+    },
+    {
+      "date": "2026-11-27",
+      "frames": [
+        {
+          "winner": "damon",
+          "score": {
+            "dan": 31,
+            "damon": 47
+          },
+          "breaks": {
+            "dan": 8,
+            "damon": 9
+          }
+        },
+        {
+          "winner": "damon",
+          "score": {
+            "dan": 43,
+            "damon": 62
+          },
+          "breaks": {
+            "dan": 9,
+            "damon": 14
+          }
+        },
+        {
+          "winner": "damon",
+          "score": {
+            "dan": 20,
+            "damon": 49
+          },
+          "breaks": {
+            "dan": 7,
+            "damon": 15
+          }
+        },
+        {
+          "winner": "dan",
+          "score": {
+            "dan": 58,
+            "damon": 51
+          },
+          "breaks": {
+            "dan": 15,
+            "damon": 8
+          }
+        }
+      ],
+      "id": "2026-11-27"
     }
   ]
 }
