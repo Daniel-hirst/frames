@@ -19,7 +19,9 @@
 :root { scroll-behavior: auto; }
 
 /* Keep the screens still on a phone: no double-tap zoom (pinch still works) and no sideways drag. */
-html { touch-action: manipulation; overflow-x: hidden; overscroll-behavior-x: none; }
+html { overflow-x: hidden; overscroll-behavior-x: none; }
+/* On every element, not just the page: iOS still zooms on a quick double tap of a button otherwise. */
+* { touch-action: manipulation; }
 #app { overflow-x: clip; }
 
 html, body {
