@@ -69,12 +69,12 @@ test('last N: records and points use the range only; nothing set means null', ()
   assert.equal(r.dan.biggestWin, null);
   assert.deepEqual([r.dan.bestNight.won, r.dan.bestNight.lost], [1, 0]);
   assert.equal(r.dan.longestStreak.value, 1);
-  assert.deepEqual(r.damon, { highestBreak: null, highestScore: null, biggestWin: null, bestNight: null, longestStreak: null });
+  assert.deepEqual(r.damon, { highestBreak: null, highestScore: null, biggestWin: null, bestNight: null, longestStreak: null, lowestScore: null, lowestWin: null });
   assert.deepEqual(Stats.points(S, ids, { last: 1 }), { frames: 0, players: { dan: { total: 0, avgPerFrame: 0 }, damon: { total: 0, avgPerFrame: 0 } } });
 });
 
 test('no sessions: no records, no points', () => {
-  assert.deepEqual(Stats.records([], ids).dan, { highestBreak: null, highestScore: null, biggestWin: null, bestNight: null, longestStreak: null });
+  assert.deepEqual(Stats.records([], ids).dan, { highestBreak: null, highestScore: null, biggestWin: null, bestNight: null, longestStreak: null, lowestScore: null, lowestWin: null });
   assert.equal(Stats.points([], ids).frames, 0);
 });
 
@@ -102,9 +102,32 @@ test('recordsSet: which records each night broke; first-ever records are not ann
   const keys = (id, player) => (set[id] || []).filter((r) => r.player === player).map((r) => r.key);
   assert.equal(set['2026-09-26'], undefined);
   assert.deepEqual(keys('2026-10-03', 'dan'), ['highestBreak', 'highestScore', 'biggestWin', 'bestNight', 'longestStreak']);
-  assert.deepEqual(keys('2026-10-03', 'damon'), []);
-  assert.deepEqual(keys('2026-10-10', 'dan'), []);
+  assert.deepEqual(keys('2026-10-03', 'damon'), ['lowestScore']);   // 10 points, below his 35
+  assert.deepEqual(keys('2026-10-10', 'dan'), ['lowestScore']);     // 20 points, below his 40
   // Damon had never won a night before 10 Oct, so his best night is a first, not a broken record.
-  assert.deepEqual(keys('2026-10-10', 'damon'), ['highestBreak', 'highestScore', 'biggestWin', 'longestStreak']);
+  assert.deepEqual(keys('2026-10-10', 'damon'), ['highestBreak', 'highestScore', 'biggestWin', 'longestStreak', 'lowestWin']);
   assert.deepEqual(set['2026-10-17'], [{ player: 'dan', key: 'highestBreak', record: { sessionId: '2026-10-17', date: '2026-10-17', value: 50 } }]);
+});
+
+test('records: lowest frame score and lowest winning score, unscored frames left out', () => {
+  const r = Stats.records(S, ids);
+  assert.deepEqual(r.dan.lowestScore, { sessionId: '2026-10-10', date: '2026-10-10', value: 20 });
+  assert.deepEqual(r.dan.lowestWin, { sessionId: '2026-09-26', date: '2026-09-26', value: 55 });
+  assert.deepEqual(r.damon.lowestScore, { sessionId: '2026-10-03', date: '2026-10-03', value: 10 });
+  assert.deepEqual(r.damon.lowestWin, { sessionId: '2026-10-10', date: '2026-10-10', value: 44 });
+  assert.equal(Stats.records([S[2]], ids).dan.lowestScore, null);   // only an unscored frame
+});
+
+test('frameTimes: quickest, longest and average over timed frames only', () => {
+  const t = (winner, duration) => Object.assign(f(winner, 50, 40, 0, 0), duration ? { duration } : {});
+  const sessions = [
+    { id: '2026-11-02', date: '2026-11-02', frames: [t('dan', 1500), t('dan'), t('damon', 900)] },
+    { id: '2026-11-09', date: '2026-11-09', frames: [t('dan', 900), t('damon', 2400)] }
+  ];
+  const r = Stats.frameTimes(sessions);
+  assert.equal(r.frames, 4);
+  assert.deepEqual(r.quickest, { sessionId: '2026-11-02', date: '2026-11-02', value: 900, frame: 3 });   // the tie keeps the earlier
+  assert.deepEqual(r.longest, { sessionId: '2026-11-09', date: '2026-11-09', value: 2400, frame: 2 });
+  assert.equal(r.average, 1425);
+  assert.deepEqual(Stats.frameTimes(S), { frames: 0, quickest: null, longest: null, average: null });
 });

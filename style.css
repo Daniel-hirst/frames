@@ -230,6 +230,20 @@ button:focus-visible, a:focus-visible, input:focus-visible { outline: 2px solid 
 }
 .break-input:focus { background: var(--bg); outline: none; }
 
+/* Frame timer */
+.form-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 12px; }
+.form-head .card-title { margin: 0; }
+.frame-timer { display: flex; align-items: center; gap: 10px; }
+.frame-timer[hidden] { display: none; }
+.timer-clock { font-family: 'Barlow Condensed', sans-serif; font-weight: 700; font-size: 24px; font-variant-numeric: tabular-nums; min-width: 3.2em; text-align: right; }
+.frame-timer .btn-f { min-height: 44px; font-size: 14px; padding: 0 12px; }
+
+/* Fouls on the live score pad: the points go to the other player */
+.pad-fouls { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 12px; }
+.foul-label { color: var(--muted); font-size: 13px; line-height: 1.25; min-width: 0; }
+.foul-btns { display: flex; gap: 4px; flex: none; }
+.foul-btn { width: 44px; height: 44px; border-radius: 12px; border: 1px solid var(--line); background: var(--bg); color: var(--text); font-family: 'Barlow Condensed', sans-serif; font-weight: 700; font-size: 20px; }
+
 /* Break pad */
 .pad { margin: 4px 0 14px; padding-top: 12px; border-top: 1px solid var(--line); }
 .pad-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
@@ -293,6 +307,10 @@ button:focus-visible, a:focus-visible, input:focus-visible { outline: 2px solid 
 .rec-date { display: block; font-size: 12px; color: var(--muted); }
 .records .tr { grid-template-columns: 1fr 84px 84px; padding: 6px 16px; }
 .records .tr:first-child { padding: 12px 16px; }
+.times .tr { grid-template-columns: 1fr auto; padding: 6px 16px; }
+.times .tr:first-child { padding: 12px 16px; }
+.times .tr:first-child .muted { font-weight: 400; font-size: 13px; }
+.times .tr > .big-num { padding: 10px 0; }
 .records .td-label { line-height: 1.25; }
 .rec-cell { display: flex; flex-direction: column; align-items: flex-end; justify-content: center; min-height: 52px; padding: 4px 0; border: 0; background: none; color: var(--text); text-align: right; }
 .rec-cell .big-num { line-height: 1.1; }

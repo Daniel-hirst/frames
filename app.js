@@ -103,6 +103,8 @@
   // "Dan: highest break 41" for each record a session broke. `set` is Stats.recordsSet(...).
   const RECORD_TEXT = {
     highestBreak: (r) => 'highest break ' + r.value,
+    lowestScore: (r) => 'lowest frame score ' + r.value,
+    lowestWin: (r) => 'lowest winning score ' + r.value,
     highestScore: (r) => 'highest frame score ' + r.value,
     biggestWin: (r) => 'biggest frame win +' + r.value,
     bestNight: (r) => 'best night ' + r.won + '–' + r.lost,
@@ -111,10 +113,18 @@
   const recordLines = (set, sessionId) =>
     (set[sessionId] || []).map((r) => nameOf(indexOf(r.player)) + ': ' + RECORD_TEXT[r.key](r.record));
 
+  // 754 -> "12:34"; an hour or more -> "1:02:03".
+  function clock(sec) {
+    const h = Math.floor(sec / 3600), m = Math.floor(sec / 60) % 60, s = sec % 60;
+    const pad2 = (x) => String(x).padStart(2, '0');
+    return h ? h + ':' + pad2(m) + ':' + pad2(s) : m + ':' + pad2(s);
+  }
+
   function frameRow(f, n, tag) {
     const w = indexOf(f.winner);
     const [a, b] = ids();
-    const breaks = (f.breaks[a] || 0) + ' · ' + (f.breaks[b] || 0);
+    const breaks = (f.breaks[a] || 0) + ' · ' + (f.breaks[b] || 0) +
+      (f.duration ? ' · <i class="bi bi-stopwatch" aria-label="frame time"></i> ' + clock(f.duration) : '');
     // Frames logged before scores were recorded have no `score`; show their breaks instead.
     const right = f.score
       ? '<span class="frame-score">' + f.score[a] + ' – ' + f.score[b] + '</span><span class="frame-sub">breaks ' + breaks + '</span>'
@@ -187,19 +197,22 @@
     return { editingId: null, date: today(), frames: [], form: blankForm() };
   }
   function blankForm() {
-    // pad: the break being tapped in. `base` is that player's best break before it started.
-    return { scores: ['', ''], breaks: [0, 0], editIndex: null, pad: { who: 0, trail: [], base: 0 } };
+    // pad: who is at the table and the break being tapped in. `base` is that player's best break before it started.
+    // undo: snapshots of scores, breaks and pad before each pad tap. startedAt: when the frame timer was started.
+    return { scores: ['', ''], breaks: [0, 0], editIndex: null, pad: { who: 0, trail: [], base: 0 }, undo: [], startedAt: null };
   }
   const hasDraft = () => draft.frames.length > 0 || !!draft.editingId;
+  // A frame in progress (a score, a timer, a pad tap) is kept too, so a reload mid-frame loses nothing.
+  const formStarted = (f) => !!f && !!f.scores && (f.scores[0] !== '' || f.scores[1] !== '' || !!f.startedAt || !!(f.undo && f.undo.length));
 
   function loadDraft() {
     const d = readJSON(DRAFT_KEY);
-    draft = d && (d.frames.length || d.editingId) ? d : newDraft();
-    if (!draft.form.scores || !draft.form.pad) draft.form = Object.assign(blankForm(), draft.form.scores ? draft.form : {});   // draft from an older version
+    draft = d && (d.frames.length || d.editingId || formStarted(d.form)) ? d : newDraft();
+    draft.form = Object.assign(blankForm(), draft.form.scores ? draft.form : {});   // draft from an older version
   }
 
   function saveDraft() {
-    if (hasDraft()) localStorage.setItem(DRAFT_KEY, JSON.stringify(draft));
+    if (hasDraft() || formStarted(draft.form)) localStorage.setItem(DRAFT_KEY, JSON.stringify(draft));
     else localStorage.removeItem(DRAFT_KEY);
   }
 
@@ -239,7 +252,11 @@
     $('#pad-trail').html(pad.trail.length
       ? pad.trail.map((v) => '<i class="ball-' + v + '">' + v + '</i>').join('')
       : 'Tap balls as ' + esc(nameOf(pad.who)) + ' pots them');
-    $('#pad-end, #pad-undo').prop('disabled', !pad.trail.length);
+    $('#pad-undo').prop('disabled', !form.undo.length);
+    $('.foul-label').text('Foul by ' + nameOf(pad.who) + ', points to ' + nameOf(1 - pad.who));
+    $('#frame-timer').prop('hidden', editing);
+    $('#timer-start').text(form.startedAt ? 'Restart' : 'Start frame');
+    tick();
     $('#add-frame').text(editing ? 'Save frame' : 'Add frame');
     $('#edit-actions').prop('hidden', !editing);
     updateFormState();
@@ -273,15 +290,37 @@
     });
   }
 
-  /* Break pad: tap each ball of a break; the running total lifts that player's best break when it beats it. */
+  /* Live score pad: tap each ball as it is potted. It adds to that player's frame score and to the running break,
+     which lifts their best break when it beats it. Fouls give points to the other player. Typing a score or a
+     break by hand still works and wins: the pad only ever adds to what is in the boxes. */
   const padTotal = () => draft.form.pad.trail.reduce((t, v) => t + v, 0);
   function padEnd() {
     draft.form.pad.trail = [];
   }
-  function padApply() {
-    const pad = draft.form.pad;
-    draft.form.breaks[pad.who] = clampBreak(Math.max(pad.base, padTotal()));
-    changed();
+  // Save the state before a pad tap so Undo can put it back. ponytail: whole-form snapshots, capped; tiny anyway.
+  function padSnapshot() {
+    const f = draft.form;
+    f.undo.push(JSON.stringify({ scores: f.scores, breaks: f.breaks, pad: f.pad }));
+    if (f.undo.length > 300) f.undo.shift();
+  }
+  // Add points to a player's frame score. An empty box counts as 0 and the other box becomes 0 too,
+  // so a frame scored on the pad can be added without typing anything.
+  function padScore(p, v) {
+    const s = draft.form.scores;
+    s[0] = s[0] === '' ? 0 : s[0];
+    s[1] = s[1] === '' ? 0 : s[1];
+    s[p] = Math.min(MAX_SCORE, s[p] + v);
+  }
+  // Typing over a score or a break by hand ends the pad's undo history: Undo would otherwise put the old value back.
+  function padTakenOver() {
+    padEnd();
+    draft.form.undo = [];
+  }
+
+  /* Frame timer: started by hand, saved with the frame by Add frame. Counts from a timestamp, so a locked phone keeps time. */
+  function tick() {
+    const at = draft.form.startedAt;
+    $('#timer-clock').text(at ? clock(Math.max(0, Math.round((Date.now() - at) / 1000))) : '–:––');
   }
 
   function clampBreak(v) {
@@ -303,34 +342,62 @@
         if (Number(digits) > MAX_SCORE) digits = String(MAX_SCORE);
         if (digits !== this.value) this.value = digits;
         draft.form.scores[this.dataset.p] = digits === '' ? '' : Number(digits);
+        padTakenOver();
         saveDraft();
         updateFormState();
+        $('#pad-undo').prop('disabled', true);
       })
       .on('blur', function () { this.value = draft.form.scores[this.dataset.p]; })
       .on('keydown', function (e) { if (e.key === 'Enter') this.blur(); });
 
     $('.ball-btn').on('click', function () {
-      const pad = draft.form.pad;
+      padSnapshot();
+      const pad = draft.form.pad, v = Number(this.dataset.v);
       if (!pad.trail.length) pad.base = draft.form.breaks[pad.who];
-      pad.trail.push(Number(this.dataset.v));
-      padApply();
+      pad.trail.push(v);
+      padScore(pad.who, v);
+      draft.form.breaks[pad.who] = clampBreak(Math.max(pad.base, padTotal()));
+      changed();
     });
-    $('#pad-undo').on('click', function () { draft.form.pad.trail.pop(); padApply(); });
-    // Ending a break hands the pad to the other player, who is at the table next.
+    // A foul ends the break, gives the points to the other player, and they are at the table next.
+    $('.foul-btn').on('click', function () {
+      padSnapshot();
+      const pad = draft.form.pad;
+      padEnd();
+      pad.who = 1 - pad.who;
+      padScore(pad.who, Number(this.dataset.v));
+      changed();
+    });
+    $('#pad-undo').on('click', function () {
+      const last = draft.form.undo.pop();
+      if (!last) return;
+      Object.assign(draft.form, JSON.parse(last));
+      changed();
+    });
+    // Ending a break (or a miss with nothing potted) hands the pad to the other player, who is at the table next.
     $('#pad-end').on('click', function () {
+      padSnapshot();
       padEnd();
       draft.form.pad.who = 1 - draft.form.pad.who;
       changed();
     });
     $('.who-btn').on('click', function () {
+      if (Number(this.dataset.p) === draft.form.pad.who) return;
+      padSnapshot();
       padEnd();
       draft.form.pad.who = Number(this.dataset.p);
       changed();
     });
 
+    $('#timer-start').on('click', function () {
+      draft.form.startedAt = Date.now();
+      changed();
+    });
+    setInterval(() => { if (current === 'session' && draft.form.startedAt) tick(); }, 1000);
+
     // Setting a break by hand ends any break being tapped in.
     $('.step-btn').on('click', function () {
-      padEnd();
+      padTakenOver();
       const p = this.dataset.p;
       draft.form.breaks[p] = clampBreak(draft.form.breaks[p] + Number(this.dataset.d));
       changed();
@@ -342,7 +409,7 @@
         const digits = this.value.replace(/\D/g, '');
         if (digits !== this.value) this.value = digits;
         if (Number(digits) > MAX_BREAK) this.value = MAX_BREAK;
-        padEnd();
+        padTakenOver();
         draft.form.breaks[this.dataset.p] = clampBreak(this.value);
         changed();
       })
@@ -359,6 +426,10 @@
         score: { [a]: form.scores[0], [b]: form.scores[1] },
         breaks: { [a]: form.breaks[0], [b]: form.breaks[1] }
       };
+      // Seconds since Start frame. An edited frame keeps the time it was saved with.
+      const duration = form.editIndex !== null ? draft.frames[form.editIndex].duration
+        : form.startedAt ? Math.round((Date.now() - form.startedAt) / 1000) : 0;
+      if (duration > 0) frame.duration = duration;
       let index;
       if (form.editIndex !== null) {
         index = form.editIndex;
@@ -641,6 +712,7 @@
     const r = Stats.summary(data.sessions, ids(), opts);
     const pts = Stats.points(data.sessions, ids(), opts);
     const rec = Stats.records(data.sessions, ids(), opts);
+    const times = Stats.frameTimes(data.sessions, opts);
     const [pa, pb] = ids().map((id) => r.players[id]);
     const [ta, tb] = ids().map((id) => pts.players[id]);
     const num = (n) => n.toLocaleString('en-GB');
@@ -694,6 +766,7 @@
         row('Average break', pa.avgBreak.toFixed(1), pb.avgBreak.toFixed(1)) +
       '</div>' +
       recordsCard(rec) +
+      timesCard(times) +
       '<div class="stat-line">Average frames per session <span class="big-num">' + r.avgFramesPerSession.toFixed(1) + '</span></div>'
     );
   }
@@ -722,6 +795,23 @@
       row('Biggest frame win', 'biggestWin', (x) => '+' + x.value) +
       row('Best night', 'bestNight', (x) => x.won + '–' + x.lost) +
       row('Longest win streak', 'longestStreak', value) +
+      row('Lowest frame score', 'lowestScore', value) +
+      row('Lowest winning score', 'lowestWin', value) +
+    '</div>';
+  }
+
+  // Quickest, longest and average frame. Only frames timed on the Session screen count; hidden until there is one.
+  function timesCard(t) {
+    if (!t.frames) return '';
+    const cell = (x) =>
+      '<button type="button" class="rec-cell" data-session="' + esc(x.sessionId) + '">' +
+        '<span class="big-num">' + clock(x.value) + '</span>' +
+        '<span class="rec-date">' + dayMonth(x.date) + ', frame ' + x.frame + '</span></button>';
+    return '<div class="card-f stats-table times">' +
+      '<div class="tr"><span>Frame times</span><span class="muted">' + plural(t.frames, 'timed frame') + '</span></div>' +
+      '<div class="tr"><span class="td-label">Quickest frame</span>' + cell(t.quickest) + '</div>' +
+      '<div class="tr"><span class="td-label">Longest frame</span>' + cell(t.longest) + '</div>' +
+      '<div class="tr"><span class="td-label">Average frame</span><span class="big-num">' + clock(t.average) + '</span></div>' +
     '</div>';
   }
 
