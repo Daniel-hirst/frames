@@ -146,13 +146,15 @@
     const out = {};
     for (const id of playerIds) {
       const opp = playerIds.find((p) => p !== id);
-      const r = { highestBreak: null, highestScore: null, biggestWin: null, bestNight: null, longestStreak: null };
+      const r = { highestBreak: null, highestScore: null, biggestWin: null, bestNight: null, longestStreak: null, lowestScore: null, lowestWin: null };
       for (const x of frames) {
         const brk = x.f.breaks[id] || 0;
         if (brk > 0 && (!r.highestBreak || brk > r.highestBreak.value)) r.highestBreak = Object.assign(at(x), { value: brk });
         if (!x.f.score) continue;
         const pts = x.f.score[id];
         if (pts > 0 && (!r.highestScore || pts > r.highestScore.value)) r.highestScore = Object.assign(at(x), { value: pts });
+        if (!r.lowestScore || pts < r.lowestScore.value) r.lowestScore = Object.assign(at(x), { value: pts });
+        if (x.f.winner === id && (!r.lowestWin || pts < r.lowestWin.value)) r.lowestWin = Object.assign(at(x), { value: pts });
         const margin = pts - x.f.score[opp];
         if (x.f.winner === id && (!r.biggestWin || margin > r.biggestWin.value)) {
           r.biggestWin = Object.assign(at(x), { value: margin, score: x.f.score });
@@ -196,8 +198,9 @@
   // Which records each session broke when it was played: { sessionId: [{ player, key, record }] }.
   // Only a record that beat an earlier one counts, so a player's first break or first win is not announced.
   // ponytail: recalculates the records after every session (n squared); keep running records if this ever feels slow.
-  const RECORD_KEYS = ['highestBreak', 'highestScore', 'biggestWin', 'bestNight', 'longestStreak'];
-  const recordRank = (key, r) => (key === 'bestNight' ? (r.won - r.lost) * 1000 + r.won : r.value);
+  const RECORD_KEYS = ['highestBreak', 'highestScore', 'biggestWin', 'bestNight', 'longestStreak', 'lowestScore', 'lowestWin'];
+  // Higher rank beats the record; the two "lowest" records are beaten by a lower value.
+  const recordRank = (key, r) => (key === 'bestNight' ? (r.won - r.lost) * 1000 + r.won : key.startsWith('lowest') ? -r.value : r.value);
   function recordsSet(sessions, playerIds) {
     const sorted = sortSessions(sessions);
     const out = {};
@@ -213,6 +216,19 @@
       before = after;
     });
     return out;
+  }
+
+  // Frame times, from frames timed on the Session screen (`duration` in seconds; older frames have none).
+  // Ties keep the earlier frame, like records. null values when no frame in the range was timed.
+  function frameTimes(sessions, opts) {
+    const timed = framesWithSession(rangeOf(sessions, opts)).filter((x) => x.f.duration > 0);
+    let quickest = null, longest = null;
+    for (const x of timed) {
+      const d = x.f.duration;
+      if (!quickest || d < quickest.value) quickest = Object.assign(at(x), { value: d, frame: x.n });
+      if (!longest || d > longest.value) longest = Object.assign(at(x), { value: d, frame: x.n });
+    }
+    return { frames: timed.length, quickest, longest, average: timed.length ? Math.round(mean(timed.map((x) => x.f.duration))) : null };
   }
 
   // Put a deleted session back. Keeps its id unless that id has been reused since, then it gets a fresh one.
@@ -257,7 +273,7 @@
     sortSessions, lastSessions, allFrames, summary,
     sessionScore, sessionBestBreak,
     rollingAvgBreak, cumulativeWins, sessionBestBreaks,
-    points, records, nights, recordsSet,
+    points, records, nights, recordsSet, frameTimes,
     winnerFromScore, nextSessionId, upsertSession, removeSession, restoreSession
   };
 
