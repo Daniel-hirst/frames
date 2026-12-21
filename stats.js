@@ -42,8 +42,8 @@
       currentStreak: currentStreak(frames, id),
       longestStreak: longestStreak(frames, id),
       highestBreak: breaks.length ? Math.max(...breaks) : 0,
-      breaks30: breaks.filter((b) => b >= 30).length,
-      breaks20: breaks.filter((b) => b >= 20).length,
+      breaks15: breaks.filter((b) => b >= 15).length,
+      breaks10: breaks.filter((b) => b >= 10).length,
       avgBreak: round1(mean(breaks))
     };
   }

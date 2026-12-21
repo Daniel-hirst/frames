@@ -42,21 +42,21 @@ test('all time: streaks run across session boundaries', () => {
 test('all time: breaks', () => {
   const { dan, damon } = Stats.summary(S, ids).players;
   assert.deepEqual(
-    [dan.highestBreak, dan.breaks30, dan.breaks20, dan.avgBreak],
-    [34, 2, 4, 14.4]);
+    [dan.highestBreak, dan.breaks15, dan.breaks10, dan.avgBreak],
+    [34, 5, 6, 14.4]);
   assert.deepEqual(
-    [damon.highestBreak, damon.breaks30, damon.breaks20, damon.avgBreak],
-    [44, 2, 4, 16]);
+    [damon.highestBreak, damon.breaks15, damon.breaks10, damon.avgBreak],
+    [44, 5, 6, 16]);
 });
 
-test('20+ includes exactly 20, 30+ includes exactly 30', () => {
+test('10+ includes exactly 10, 15+ includes exactly 15', () => {
   const s = [{ id: 'x', date: '2026-01-01', frames: [
-    { winner: 'dan', breaks: { dan: 30, damon: 20 } },
-    { winner: 'dan', breaks: { dan: 29, damon: 19 } }
+    { winner: 'dan', breaks: { dan: 15, damon: 10 } },
+    { winner: 'dan', breaks: { dan: 14, damon: 9 } }
   ] }];
   const { dan, damon } = Stats.summary(s, ids).players;
-  assert.deepEqual([dan.breaks30, dan.breaks20], [1, 2]);
-  assert.deepEqual([damon.breaks30, damon.breaks20], [0, 1]);
+  assert.deepEqual([dan.breaks15, dan.breaks10], [1, 2]);
+  assert.deepEqual([damon.breaks15, damon.breaks10], [0, 1]);
 });
 
 test('last N sessions: every rule runs on the filtered range only', () => {
@@ -67,8 +67,8 @@ test('last N sessions: every rule runs on the filtered range only', () => {
   const { dan, damon } = r.players;
   assert.deepEqual([dan.won, dan.currentStreak, dan.longestStreak], [2, 2, 2]);
   assert.deepEqual([damon.won, damon.currentStreak, damon.longestStreak], [3, 0, 3]);
-  assert.deepEqual([dan.highestBreak, dan.breaks30, dan.breaks20, dan.avgBreak], [30, 1, 2, 12.4]);
-  assert.deepEqual([damon.highestBreak, damon.breaks30, damon.breaks20, damon.avgBreak], [44, 1, 2, 16.6]);
+  assert.deepEqual([dan.highestBreak, dan.breaks15, dan.breaks10, dan.avgBreak], [30, 2, 3, 12.4]);
+  assert.deepEqual([damon.highestBreak, damon.breaks15, damon.breaks10, damon.avgBreak], [44, 3, 3, 16.6]);
 });
 
 test('last 10 with fewer than 10 sessions is the same as all time', () => {
@@ -120,7 +120,7 @@ test('no sessions: zeros, no NaN or -Infinity', () => {
   assert.equal(r.avgFramesPerSession, 0);
   assert.deepEqual(r.players.dan, {
     won: 0, winRate: 0, currentStreak: 0, longestStreak: 0,
-    highestBreak: 0, breaks30: 0, breaks20: 0, avgBreak: 0
+    highestBreak: 0, breaks15: 0, breaks10: 0, avgBreak: 0
   });
   assert.deepEqual(Stats.rollingAvgBreak([], ids), []);
   assert.deepEqual(Stats.cumulativeWins([], ids), []);
