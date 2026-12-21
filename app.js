@@ -81,7 +81,8 @@
   }
 
   // Bootstrap modal in place of window.confirm. Resolves true on OK.
-  function confirmDialog(title, body, okLabel) {
+  // altLabel adds a third button under the other two; choosing it resolves 'alt'.
+  function confirmDialog(title, body, okLabel, altLabel) {
     return new Promise((resolve) => {
       const el = document.getElementById('confirm-modal');
       const modal = bootstrap.Modal.getOrCreateInstance(el);
@@ -89,6 +90,7 @@
       $('#confirm-title').text(title);
       $('#confirm-body').text(body);
       $('#confirm-ok').text(okLabel).off('click').on('click', () => { ok = true; modal.hide(); });
+      $('#confirm-alt').prop('hidden', !altLabel).text(altLabel || '').off('click').on('click', () => { ok = 'alt'; modal.hide(); });
       $(el).one('hidden.bs.modal', () => resolve(ok));
       modal.show();
     });
@@ -166,7 +168,10 @@
   // A home-screen app is often resumed, not relaunched: fetch the latest when it comes back.
   // Only `data` is replaced; the draft lives apart from it and is never touched.
   async function refreshOnReturn() {
-    if (document.visibilityState !== 'visible' || saving || Date.now() - lastLoad < 30000) return;
+    if (document.visibilityState !== 'visible') return;
+    // Left open since another day with nothing entered: move to today, unless the date was picked by hand.
+    if (!hasDraft() && !draft.datePicked && draft.date !== today()) { draft.date = today(); renderSession(); }
+    if (saving || Date.now() - lastLoad < 30000) return;
     const before = JSON.stringify(data);
     await loadData(true);
     if (!saving && JSON.stringify(data) !== before) refreshAll();
@@ -201,18 +206,34 @@
     // undo: snapshots of scores, breaks and pad before each pad tap. startedAt: when the frame timer was started.
     return { scores: ['', ''], breaks: [0, 0], editIndex: null, pad: { who: 0, trail: [], base: 0 }, undo: [], startedAt: null };
   }
-  const hasDraft = () => draft.frames.length > 0 || !!draft.editingId;
-  // A frame in progress (a score, a timer, a pad tap) is kept too, so a reload mid-frame loses nothing.
-  const formStarted = (f) => !!f && !!f.scores && (f.scores[0] !== '' || f.scores[1] !== '' || !!f.startedAt || !!(f.undo && f.undo.length));
+  // A frame in progress (a score, a break, the timer, a pad tap) counts as a draft too, so a reload mid-frame loses nothing.
+  const formStarted = (f) => !!f && !!f.scores && (f.scores[0] !== '' || f.scores[1] !== '' || f.breaks[0] > 0 || f.breaks[1] > 0 ||
+    !!f.startedAt || !!(f.undo && f.undo.length));
+  const isDraft = (d) => d.frames.length > 0 || !!d.editingId || formStarted(d.form);
+  const hasDraft = () => isDraft(draft);
+
+  // Editing an earlier frame parks the frame in progress in `form.parked`; leaving the edit puts it back.
+  function setForm(form) {
+    draft.form = form;
+    if (document.activeElement) document.activeElement.blur();   // a focused box isn't re-rendered, so it would show the old form's value
+  }
+  const closeForm = () => setForm(draft.form.parked || blankForm());
 
   function loadDraft() {
     const d = readJSON(DRAFT_KEY);
-    draft = d && (d.frames.length || d.editingId || formStarted(d.form)) ? d : newDraft();
+    draft = d && isDraft(d) ? d : newDraft();
     draft.form = Object.assign(blankForm(), draft.form.scores ? draft.form : {});   // draft from an older version
   }
 
+  // "4 frames and the frame in progress"
+  function draftText() {
+    const live = draft.form.editIndex === null ? draft.form : draft.form.parked;
+    return [draft.frames.length ? plural(draft.frames.length, 'frame') : '', formStarted(live) ? 'the frame in progress' : '']
+      .filter(Boolean).join(' and ');
+  }
+
   function saveDraft() {
-    if (hasDraft() || formStarted(draft.form)) localStorage.setItem(DRAFT_KEY, JSON.stringify(draft));
+    if (hasDraft()) localStorage.setItem(DRAFT_KEY, JSON.stringify(draft));
     else localStorage.removeItem(DRAFT_KEY);
   }
 
@@ -259,6 +280,7 @@
     tick();
     $('#add-frame').text(editing ? 'Save frame' : 'Add frame');
     $('#edit-actions').prop('hidden', !editing);
+    $('#cancel-edit').text(form.parked ? 'Back to frame ' + (draft.frames.length + 1) : 'Cancel');
     updateFormState();
 
     const n = draft.frames.length;
@@ -328,10 +350,64 @@
     return isNaN(n) ? 0 : Math.min(MAX_BREAK, Math.max(0, n));
   }
 
+  // Put the frame in the form into the draft: a new frame, or the edited one. Returns its index.
+  function commitForm() {
+    const form = draft.form;
+    const state = formState();
+    const [a, b] = ids();
+    const frame = {
+      winner: state.winner,
+      score: { [a]: form.scores[0], [b]: form.scores[1] },
+      breaks: { [a]: form.breaks[0], [b]: form.breaks[1] }
+    };
+    // Seconds since Start frame. An edited frame keeps the time it was saved with.
+    const duration = form.editIndex !== null ? draft.frames[form.editIndex].duration
+      : form.startedAt ? Math.round((Date.now() - form.startedAt) / 1000) : 0;
+    if (duration > 0) frame.duration = duration;
+    let index;
+    if (form.editIndex !== null) {
+      index = form.editIndex;
+      draft.frames[index] = frame;
+    } else {
+      index = draft.frames.push(frame) - 1;
+    }
+    closeForm();
+    return index;
+  }
+
+  // Before a save: anything typed or tapped into the form but not yet in the frame list would be lost, so ask.
+  // Resolves true once the form is settled, false to stay on the Session screen.
+  async function settleForm() {
+    for (;;) {
+      const form = draft.form, i = form.editIndex, old = i === null ? null : draft.frames[i];
+      const [a, b] = ids();
+      const unsaved = old
+        ? (old.score ? old.score[a] : '') !== form.scores[0] || (old.score ? old.score[b] : '') !== form.scores[1] ||
+          (old.breaks[a] || 0) !== form.breaks[0] || (old.breaks[b] || 0) !== form.breaks[1]
+        : formStarted(form);
+      if (!unsaved && !old) return true;
+      if (unsaved) {
+        const name = 'frame ' + ((old ? i : draft.frames.length) + 1);
+        const line = nameOf(0) + ' ' + (form.scores[0] || 0) + '–' + (form.scores[1] || 0) + ' ' + nameOf(1);
+        const choice = formState().ok
+          ? await confirmDialog(old ? 'Save your change to ' + name + '?' : 'Add ' + name + ' first?',
+            line + (old ? ' is not saved yet.' : ' is filled in but not added to the session.'),
+            old ? 'Save change' : 'Add frame', old ? 'Leave the change out' : 'Leave this frame out')
+          : await confirmDialog((old ? 'Leave out your change to ' : 'Leave out ') + name + '?',
+            line + '. It isn’t finished, so it can’t be saved.', 'Leave it out');
+        if (!choice) return false;
+        if (choice === true && formState().ok) { commitForm(); changed(); continue; }
+      }
+      closeForm();
+      changed();
+    }
+  }
+
   function bindSession() {
     $('#date-input').on('change', function () {
       if (!this.value) return;
       draft.date = this.value;
+      draft.datePicked = true;
       changed();
     });
 
@@ -343,9 +419,7 @@
         if (digits !== this.value) this.value = digits;
         draft.form.scores[this.dataset.p] = digits === '' ? '' : Number(digits);
         padTakenOver();
-        saveDraft();
-        updateFormState();
-        $('#pad-undo').prop('disabled', true);
+        changed();
       })
       .on('blur', function () { this.value = draft.form.scores[this.dataset.p]; })
       .on('keydown', function (e) { if (e.key === 'Enter') this.blur(); });
@@ -389,7 +463,8 @@
       changed();
     });
 
-    $('#timer-start').on('click', function () {
+    $('#timer-start').on('click', async function () {
+      if (draft.form.startedAt && !(await confirmDialog('Restart the timer?', 'The clock goes back to 0:00. The score stays.', 'Restart'))) return;
       draft.form.startedAt = Date.now();
       changed();
     });
@@ -417,27 +492,8 @@
       .on('keydown', function (e) { if (e.key === 'Enter') this.blur(); });
 
     $('#add-frame').on('click', function () {
-      const form = draft.form;
-      const state = formState();
-      if (!state.ok) return;
-      const [a, b] = ids();
-      const frame = {
-        winner: state.winner,
-        score: { [a]: form.scores[0], [b]: form.scores[1] },
-        breaks: { [a]: form.breaks[0], [b]: form.breaks[1] }
-      };
-      // Seconds since Start frame. An edited frame keeps the time it was saved with.
-      const duration = form.editIndex !== null ? draft.frames[form.editIndex].duration
-        : form.startedAt ? Math.round((Date.now() - form.startedAt) / 1000) : 0;
-      if (duration > 0) frame.duration = duration;
-      let index;
-      if (form.editIndex !== null) {
-        index = form.editIndex;
-        draft.frames[index] = frame;
-      } else {
-        index = draft.frames.push(frame) - 1;
-      }
-      draft.form = blankForm();
+      if (!formState().ok) return;
+      const index = commitForm();
       changed();
       const row = $('#frame-list .frame-row').get(index);
       if (row) row.scrollIntoView({ block: 'center', behavior: reduceMotion ? 'auto' : 'smooth' });
@@ -448,19 +504,20 @@
       const f = draft.frames[i];
       const [a, b] = ids();
       const scores = f.score ? [f.score[a], f.score[b]] : ['', ''];
-      draft.form = Object.assign(blankForm(), { scores, breaks: [f.breaks[a] || 0, f.breaks[b] || 0], editIndex: i });
+      const live = draft.form.editIndex === null ? draft.form : draft.form.parked;
+      setForm(Object.assign(blankForm(), { scores, breaks: [f.breaks[a] || 0, f.breaks[b] || 0], editIndex: i, parked: formStarted(live) ? live : null }));
       changed();
       document.getElementById('frame-form').scrollIntoView({ block: 'start', behavior: reduceMotion ? 'auto' : 'smooth' });
     });
 
     $('#remove-frame').on('click', function () {
       draft.frames.splice(draft.form.editIndex, 1);
-      draft.form = blankForm();
+      closeForm();
       changed();
     });
 
     $('#cancel-edit').on('click', function () {
-      draft.form = blankForm();
+      closeForm();
       changed();
     });
 
@@ -470,7 +527,7 @@
       const editing = !!draft.editingId;
       const ok = await confirmDialog(
         editing ? 'Discard changes?' : 'Discard draft?',
-        editing ? 'The saved session stays as it was.' : 'The ' + plural(draft.frames.length, 'frame') + ' in this draft will be lost.',
+        editing ? 'The saved session stays as it was.' : 'You’ll lose ' + draftText() + '.',
         'Discard');
       if (!ok) return;
       draft = newDraft();
@@ -486,7 +543,7 @@
   // The draft is only cleared once GitHub has the commit. Any failure leaves it untouched.
   let saving = false;
   async function confirmSession() {
-    if (!draft.frames.length || saving) return;
+    if (!draft.frames.length || saving || !(await settleForm())) return;
     const editing = !!draft.editingId;
     const session = { date: draft.date, frames: draft.frames };
     let saved;
@@ -583,7 +640,7 @@
       const id = $(this).closest('.hist-card').data('id').toString();
       const s = data.sessions.find((x) => x.id === id);
       if (hasDraft() && draft.editingId !== id) {
-        const what = draft.editingId ? 'unsaved changes to ' + shortDate(draft.date) : 'a draft with ' + plural(draft.frames.length, 'frame');
+        const what = draft.editingId ? 'unsaved changes to ' + shortDate(draft.date) : 'a draft with ' + draftText();
         const ok = await confirmDialog('Discard your draft?', 'You have ' + what + '. Discard it and edit this session instead?', 'Discard and edit');
         if (!ok) return;
       }
@@ -761,8 +818,8 @@
       '<div class="card-f stats-table">' +
         '<div class="tr"><span>Breaks</span><span class="p0">' + n0 + '</span><span class="p1">' + n1 + '</span></div>' +
         row('Highest break', pa.highestBreak, pb.highestBreak) +
-        row('30+ breaks', pa.breaks30, pb.breaks30) +
-        row('20+ breaks', pa.breaks20, pb.breaks20) +
+        row('15+ breaks', pa.breaks15, pb.breaks15) +
+        row('10+ breaks', pa.breaks10, pb.breaks10) +
         row('Average break', pa.avgBreak.toFixed(1), pb.avgBreak.toFixed(1)) +
       '</div>' +
       recordsCard(rec) +

@@ -78,17 +78,17 @@ Mobile first, 390 px wide is the target. Bottom tab bar with four tabs: Session,
 
 ### Session (log a night)
 
-1. Date button (defaults to today, tap to change, so an old night can be logged) and a "Draft saved" label.
+1. Date button (defaults to today, tap to change, so an old night can be logged; an empty session left open moves on to today when the app comes back, unless the date was picked by hand) and a "Draft saved" label.
 2. Score card: Dan's frames, Damon's frames, big, on one line (`white-space: nowrap`).
 3. "Frames so far" list: frame number, winner dot and name, the frame score (big, e.g. `72 – 35`) with the two best breaks small underneath, and the frame time when it was timed.
 4. "Add frame N" card: a frame score box for each player (the higher score wins; the leading box takes that player's colour), a best-break control for each player, "Add frame". Add frame stays disabled until both scores are in, they aren't level, and no break is above its player's score; a hint line says why.
    - Break control: minus and plus buttons plus the number itself is tappable to type (`inputmode="numeric"`, 0 to 147). Typing is the fast path for a break like 34.
-   - Frame timer, next to the "Add frame N" title: "Start frame" starts a clock (it becomes "Restart"); "Add frame" saves the seconds since then as `duration`. It counts from a stored timestamp, so a locked phone keeps time. Editing a frame keeps the time it was saved with.
+   - Frame timer, next to the "Add frame N" title: "Start frame" starts a clock (it becomes "Restart", which asks first); "Add frame" saves the seconds since then as `duration`. It counts from a stored timestamp, so a locked phone keeps time. Editing a frame keeps the time it was saved with.
    - Live score pad (optional, under the break controls), a backup to the table scoreboard in case one of you forgets: pick who is at the table, then tap a ball button (1 to 7) for each pot. Each tap adds to that player's frame score box and to the running break, which lifts their best break whenever it beats it. Foul buttons (4 to 7) give the points to the other player, end the break and pass the table to them. "End break" (also for a miss) clears the pad and passes the table to the other player. "Undo" steps back one pad tap at a time. Typing a score or a break by hand still works and clears the pad's undo history. It adds up points only: no rules. The pad state lives in the draft form and is never written to `data.json`.
-   - A frame in progress (a score, the timer, a pad tap) is kept in the draft too, so a reload mid-frame loses nothing.
+   - A frame in progress (a score, the timer, a pad tap) is kept in the draft too, so a reload mid-frame loses nothing. It counts as a draft: "Discard draft" shows, and editing a past session asks first.
    - After "Add frame": clear both scores, reset both breaks to 0, clear the pad and the timer, scroll the new frame into view.
-   - Tap a frame in the list to edit or remove it.
-5. "Confirm session (N frames)": the main button. Disabled with no frames. Confirming writes to GitHub (see below), clears the draft, goes to History.
+   - Tap a frame in the list to edit or remove it. A frame in progress is set aside meanwhile (score, pad and running timer) and comes back after saving, removing or "Back to frame N".
+5. "Confirm session (N frames)": the main button. Disabled with no frames. If the form holds a frame that isn't added yet, or an unsaved change to one, it asks what to do with it before saving. Confirming writes to GitHub (see below), clears the draft, goes to History.
 6. "Discard draft": asks for confirmation.
 
 Draft handling: the open session lives in `localStorage` key `frames.draft` after every change, so a closed tab or lost signal loses nothing. On load, if a draft exists, the Session tab shows it.
@@ -101,7 +101,7 @@ Toggle: All time / this year (the button shows the year, e.g. 2026) / Last 10. E
 
 - Head to head: frames won each (big), split bar, win % each, "N sessions · N frames", then nights won each with drawn nights between them.
 - Streaks per player: current win streak and longest win streak, then the last five nights as W / L / D chips, oldest first (the letter carries the result, not the colour).
-- Breaks table: highest break, 30+ breaks, 20+ breaks, average best break per frame.
+- Breaks table: highest break, 15+ breaks, 10+ breaks, average best break per frame.
 - Average frames per session.
 - Totals card under head to head: frames won, points and points per frame each, then total frames played and total points scored (both players together).
 - Records: per player, highest break, highest frame score, biggest frame win, best night, longest win streak, lowest frame score, lowest winning score, each with the date it was set. Tapping one opens that night in History.
@@ -137,7 +137,7 @@ Treat all frames in order: sort sessions by date, then frames in played order.
 - **Current streak**: number of consecutive frames at the end of the record won by that player. 0 if the other player won the last frame.
 - **Longest streak**: the longest run of consecutive frames won by that player, across session boundaries.
 - **Highest break**: maximum `breaks[player]` over all frames.
-- **30+ / 20+ counts**: number of frames where that player's best break is at least 30 / at least 20. 20+ includes the 30+ ones. Only the best break per frame is recorded, so this counts frames, not individual breaks.
+- **15+ / 10+ counts**: number of frames where that player's best break is at least 15 / at least 10. 10+ includes the 15+ ones. Only the best break per frame is recorded, so this counts frames, not individual breaks.
 - **Average best break per frame**: mean of `breaks[player]` over all frames, including zeros. One decimal place.
 - **Average frames per session**: total frames / sessions. One decimal place.
 - **Session best break** (chart 3): max of `breaks[player]` across the session's frames.
